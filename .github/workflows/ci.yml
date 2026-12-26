@@ -16,6 +16,9 @@ jobs:
         with:
           python-version: "3.14"
       - run: pip install -r requirements_test.txt mypy ruff
+      - name: Use the dependency versions of Home Assistant
+        run: |
+          pip install -r requirements_test.txt -c "$(python -c 'import homeassistant as h; print(h.__path__[0])')/package_constraints.txt"
       - run: ruff check .
       - run: ruff format --check .
       - run: mypy -p custom_components.dynaudio

@@ -193,10 +193,11 @@ pip install pytest
 pytest
 ```
 
-The other tests need Python 3.14 and Home Assistant itself:
+The other tests need Python 3.14 and Home Assistant itself. The second command installs the dependency versions that Home Assistant expects:
 
 ```
 pip install -r requirements_test.txt
+pip install -r requirements_test.txt -c "$(python -c 'import homeassistant as h; print(h.__path__[0])')/package_constraints.txt"
 pytest tests/integration
 ```
 
