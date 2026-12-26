@@ -215,6 +215,8 @@ class ZoneTracker:
         match feedback.type:
             case FeedbackType.POWER_ON:
                 self._ignore_power_on_until = 0.0
+                # Give the speakers time to report before silence means off.
+                self._last_report_at = now
                 self._overrule(Attribute.POWER, True)
             case FeedbackType.POWER_OFF:
                 self._ignore_power_on_until = now + self._timing.power_off_settle

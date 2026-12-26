@@ -201,7 +201,7 @@ pip install -r requirements_test.txt -c "$(python -c 'import homeassistant as h;
 pytest tests/integration
 ```
 
-To release a version, create a GitHub release with a tag that equals `version` in `manifest.json`, such as `2.0.0a5`. Mark alpha and beta versions as pre-release.
+To release a version, create a GitHub release with a tag that equals `version` in `manifest.json`, such as `2.0.0a6`. Mark alpha and beta versions as pre-release.
 
 `tools/probe.py` measures how a real hub behaves.
 

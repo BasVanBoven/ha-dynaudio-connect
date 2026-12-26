@@ -121,6 +121,17 @@ def test_remote_power_off_ignores_late_reports(zone: ZoneTracker) -> None:
     assert zone.state.power is True
 
 
+def test_remote_power_on_is_shown_until_the_first_report(zone: ZoneTracker) -> None:
+    zone.refresh(20, 20)
+    assert zone.state.power is False
+    zone.handle_feedback(Feedback(FeedbackType.POWER_ON, 0, Zone.RED), 60)
+    zone.refresh(60, 60)
+    assert zone.state.power is True
+    # The speakers never came on.
+    zone.refresh(79, 79)
+    assert zone.state.power is False
+
+
 def test_old_requests_do_not_survive_a_reconnect(zone: ZoneTracker) -> None:
     zone.request(Attribute.VOLUME, 12, 2)
     zone.request(Attribute.SOURCE, Source.OPTICAL, 25)
