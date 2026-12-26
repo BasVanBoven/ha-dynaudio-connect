@@ -147,7 +147,7 @@ The hub does not acknowledge commands. The speakers only report their state ever
 - The hub loses messages that arrive together, so there is always a short pause between them.
 - The hub can only toggle mute. The command is therefore sent only when the speakers are known to be in the wrong state.
 
-Speakers stop reporting when they are off. Usually one of them says so first, and the zone is shown as off after about 5 seconds. Otherwise it is shown as off after 15 to 20 seconds of silence. Switching off from Home Assistant shows immediately. An interruption of the connection is hidden for 30 seconds, then the entities become unavailable.
+Speakers stop reporting when they are off, but they also miss a few reports now and then while they are on. The hub reports a speaker as off in both cases. A zone is therefore only shown as off after 18 to 24 seconds of silence. Switching off from Home Assistant or with the remote control shows immediately. An interruption of the connection is hidden for 30 seconds, then the entities become unavailable.
 
 All these durations are in `Timing`, in [`zone.py`](custom_components/dynaudio/connect/zone.py).
 
@@ -201,7 +201,7 @@ pip install -r requirements_test.txt -c "$(python -c 'import homeassistant as h;
 pytest tests/integration
 ```
 
-To release a version, create a GitHub release with a tag that equals `version` in `manifest.json`, such as `2.0.0a4`. Mark alpha and beta versions as pre-release.
+To release a version, create a GitHub release with a tag that equals `version` in `manifest.json`, such as `2.0.0a5`. Mark alpha and beta versions as pre-release.
 
 `tools/probe.py` measures how a real hub behaves.
 
