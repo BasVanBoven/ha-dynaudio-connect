@@ -1,0 +1,266 @@
+"""Tests of the request logic. Time is a plain number here."""
+
+from connect.protocol import (
+    Feedback,
+    FeedbackType,
+    Source,
+    SpeakerStatus,
+    Zone,
+    mute_command,
+    power_command,
+    source_command,
+    volume_command,
+)
+from connect.zone import Attribute, Outcome, Timing, ZoneTracker
+import pytest
+
+TIMING = Timing()
+
+
+def status(speaker: str = "left", **changes: object) -> SpeakerStatus:
+    values = {"volume": 5, "source": Source.USB, "power": True, "muted": False}
+    return SpeakerStatus(speaker, Zone.RED, **(values | changes))  # type: ignore[arg-type]
+
+
+@pytest.fixture
+def zone() -> ZoneTracker:
+    tracker = ZoneTracker(Zone.RED, TIMING)
+    tracker.connected(0)
+    tracker.handle_status(status("left"), 1)
+    tracker.handle_status(status("right"), 1)
+    return tracker
+
+
+def test_last_request_wins(zone: ZoneTracker) -> None:
+    for volume in range(6, 12):
+        zone.request(Attribute.VOLUME, volume, 2)
+    assert zone.state.volume == 11
+    assert zone.next_command(2) == volume_command(Zone.RED, 11, Source.USB)
+    assert zone.next_command(2) is None
+
+
+def test_request_is_repeated_until_confirmed(zone: ZoneTracker) -> None:
+    zone.request(Attribute.VOLUME, 9, 2)
+    command = zone.next_command(2)
+    zone.handle_status(status(volume=5), 3)
+    assert zone.next_command(3) is None
+    assert zone.next_command(8.5) == command
+    zone.handle_status(status("left", volume=9), 9)
+    zone.handle_status(status("right", volume=9), 9)
+    assert zone.next_command(60) is None
+    assert zone.reported.volume == 9
+
+
+def test_gives_up_and_shows_reality(zone: ZoneTracker) -> None:
+    zone.request(Attribute.VOLUME, 9, 0)
+    for now in (0, 7, 14):
+        assert zone.next_command(now)
+        zone.handle_status(status(), now)
+    assert zone.next_command(21) is None
+    zone.refresh(21, 21)
+    assert zone.state.volume == 5
+
+
+def test_power_on_goes_first(zone: ZoneTracker) -> None:
+    zone.refresh(20, 20)
+    assert zone.state.power is False
+    zone.request(Attribute.SOURCE, Source.OPTICAL, 20)
+    zone.request(Attribute.POWER, True, 20)
+    assert zone.next_command(20) == power_command(Zone.RED, True)
+    assert zone.next_command(21) is None
+    zone.handle_status(status(), 22)
+    assert zone.next_command(22) == source_command(Zone.RED, Source.OPTICAL)
+
+
+def test_power_off_is_confirmed_by_silence(zone: ZoneTracker) -> None:
+    zone.request(Attribute.VOLUME, 9, 2)
+    zone.request(Attribute.POWER, False, 2)
+    assert zone.next_command(2) == power_command(Zone.RED, False)
+    zone.handle_status(status(), 4)  # Late report.
+    assert zone.state.power is False
+    for now in range(5, 60):
+        assert zone.next_command(now) is None
+        zone.refresh(now, now)
+    assert zone.reported.power is False
+
+
+def test_power_off_is_repeated_if_speakers_keep_reporting(zone: ZoneTracker) -> None:
+    zone.request(Attribute.POWER, False, 2)
+    assert zone.next_command(2)
+    zone.handle_status(status(), 9)
+    assert zone.next_command(9) == power_command(Zone.RED, False)
+
+
+def test_lost_connection_is_not_power_off(zone: ZoneTracker) -> None:
+    zone.refresh(now=30, hub_heard_at=2)
+    assert zone.state.power is True
+
+
+def test_disagreeing_speakers_do_not_flap(zone: ZoneTracker) -> None:
+    zone.handle_status(status("left", source=Source.STREAM), 2)
+    assert zone.state.source is Source.USB
+    zone.handle_status(status("left", source=Source.USB), 3)
+    zone.handle_status(status("left", source=Source.STREAM), 4)
+    zone.handle_status(status("left", source=Source.STREAM), 15)
+    assert zone.state.source is Source.STREAM
+
+
+def test_remote_control_overrules_request(zone: ZoneTracker) -> None:
+    zone.request(Attribute.VOLUME, 9, 2)
+    zone.next_command(2)
+    zone.handle_feedback(Feedback(FeedbackType.VOLUME_DOWN, 4, Zone.RED), 3)
+    assert zone.state.volume == 4
+    assert zone.next_command(60) is None
+
+
+def test_remote_power_off_ignores_late_reports(zone: ZoneTracker) -> None:
+    zone.handle_feedback(Feedback(FeedbackType.POWER_OFF, 0, Zone.RED), 2)
+    zone.handle_status(status(), 4)
+    assert zone.state.power is False
+    zone.handle_status(status(), 20)
+    assert zone.state.power is True
+
+
+def test_old_requests_do_not_survive_a_reconnect(zone: ZoneTracker) -> None:
+    zone.request(Attribute.VOLUME, 12, 2)
+    zone.request(Attribute.SOURCE, Source.OPTICAL, 25)
+    zone.connected(30)
+    assert zone.state.volume == 5
+    assert zone.next_command(30) == source_command(Zone.RED, Source.OPTICAL)
+    assert zone.next_command(30) is None
+
+
+def test_minijack_is_reported_as_line(zone: ZoneTracker) -> None:
+    zone.request(Attribute.SOURCE, Source.MINIJACK, 2)
+    zone.next_command(2)
+    for speaker in ("left", "right"):
+        zone.handle_status(status(speaker, source=Source.LINE), 3)
+    assert zone.next_command(60) is None
+
+
+def test_each_request_has_one_outcome(zone: ZoneTracker) -> None:
+    outcomes: list[tuple[str, Outcome]] = []
+
+    def request(name: str, attribute: Attribute, value: object, now: float) -> None:
+        zone.request(
+            attribute, value, now, lambda outcome: outcomes.append((name, outcome))
+        )
+
+    request("replaced", Attribute.VOLUME, 6, 2)
+    request("confirmed", Attribute.VOLUME, 5, 2)
+    zone.next_command(2)
+    zone.handle_status(status(), 3)
+    request("remote", Attribute.MUTED, True, 3)
+    zone.handle_feedback(Feedback(FeedbackType.MUTE, 0, Zone.RED), 3)
+    request("lost", Attribute.VOLUME, 6, 3)
+    zone.drop_old_requests(12)
+    zone.drop_old_requests(14)
+    request("stopped", Attribute.VOLUME, 6, 14)
+    zone.finish_all(Outcome.CONNECTION_LOST)
+    assert outcomes == [
+        ("replaced", Outcome.REPLACED),
+        ("confirmed", Outcome.CONFIRMED),
+        ("remote", Outcome.REPLACED),
+        ("lost", Outcome.CONNECTION_LOST),
+        ("stopped", Outcome.CONNECTION_LOST),
+    ]
+
+
+def test_failed_power_on_also_ends_what_waited_for_it(zone: ZoneTracker) -> None:
+    outcomes: list[Outcome] = []
+    zone.refresh(20, 20)
+    zone.request(Attribute.POWER, True, 20, outcomes.append)
+    zone.request(Attribute.SOURCE, Source.OPTICAL, 20, outcomes.append)
+    for now in (20, 27, 34):
+        assert zone.next_command(now) == power_command(Zone.RED, True)
+    zone.refresh(41, 41)
+    assert outcomes == [Outcome.UNCONFIRMED] * 2
+
+
+def test_commands_for_a_zone_that_is_off_are_sent_once(zone: ZoneTracker) -> None:
+    zone.refresh(20, 20)
+    zone.request(Attribute.VOLUME, 3, 20)
+    assert zone.next_command(20)
+    assert zone.next_command(27) is None
+    zone.refresh(27, 27)
+    assert zone.state.volume == 5
+
+
+def test_one_report_is_enough_to_be_off(zone: ZoneTracker) -> None:
+    zone.handle_status(status("left", power=False), 6)
+    assert zone.reported.power is False
+
+
+def test_adjusting_the_volume_for_long_is_not_silence(zone: ZoneTracker) -> None:
+    for now in range(2, 30):
+        zone.request(Attribute.VOLUME, now % 10, now)
+        assert zone.next_command(now)
+        zone.refresh(now, now)
+    assert zone.state.power is True
+
+
+def test_mute_is_not_sent_if_it_is_already_right(zone: ZoneTracker) -> None:
+    outcomes: list[Outcome] = []
+    zone.request(Attribute.MUTED, False, 2, outcomes.append)
+    assert zone.next_command(2) is None
+    assert outcomes == [Outcome.CONFIRMED]
+
+
+def test_mute_is_only_repeated_if_the_speakers_say_so(zone: ZoneTracker) -> None:
+    zone.request(Attribute.MUTED, True, 2)
+    command = mute_command(Zone.RED, True, Source.USB)
+    assert zone.next_command(2) == command
+    # No reports: the zone may well be muted now, so do not toggle again.
+    assert zone.next_command(9) is None
+    # One speaker followed. Another toggle would only swap them.
+    zone.handle_status(status("left", muted=True), 10)
+    zone.handle_status(status("right", muted=False), 10)
+    assert zone.next_command(10) is None
+    # Now it is certain that the command got lost.
+    zone.handle_status(status("left", muted=False), 11)
+    assert zone.next_command(11) == command
+
+
+def test_unmute_right_after_mute_waits_for_the_first(zone: ZoneTracker) -> None:
+    zone.request(Attribute.MUTED, True, 2)
+    assert zone.next_command(2)
+    zone.request(Attribute.MUTED, False, 2.1)
+    # This report is from before the first command.
+    for speaker in ("left", "right"):
+        zone.handle_status(status(speaker), 2.2)
+    assert zone.next_command(2.2) is None
+    for speaker in ("left", "right"):
+        zone.handle_status(status(speaker, muted=True), 2.5)
+    assert zone.next_command(2.5) == mute_command(Zone.RED, False, Source.USB)
+
+
+def test_mute_is_checked_again_after_a_reconnect(zone: ZoneTracker) -> None:
+    outcomes: list[Outcome] = []
+    zone.request(Attribute.MUTED, True, 2, outcomes.append)
+    assert zone.next_command(2)
+    zone.connected(3)
+    assert zone.next_command(3) is None
+    # The hub did receive the command.
+    zone.handle_status(status(muted=True), 5)
+    assert zone.next_command(5) is None
+    assert outcomes == [Outcome.CONFIRMED]
+
+
+def test_mute_gives_up_if_the_speakers_keep_disagreeing(zone: ZoneTracker) -> None:
+    outcomes: list[Outcome] = []
+    zone.request(Attribute.MUTED, True, 2, outcomes.append)
+    assert zone.next_command(2)
+    for now in range(3, 25, 4):
+        zone.handle_status(status("left", muted=True), now)
+        zone.handle_status(status("right", muted=False), now)
+        assert zone.next_command(now) is None
+        zone.refresh(now, now)
+    assert outcomes == [Outcome.UNCONFIRMED]
+
+
+def test_mute_is_not_sent_while_off(zone: ZoneTracker) -> None:
+    outcomes: list[Outcome] = []
+    zone.refresh(20, 20)
+    zone.request(Attribute.MUTED, True, 20, outcomes.append)
+    assert zone.next_command(20) is None
+    assert outcomes == [Outcome.UNCONFIRMED]

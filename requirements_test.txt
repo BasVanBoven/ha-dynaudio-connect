@@ -1,0 +1,5 @@
+# Release of pytest-homeassistant = version of Home Assistant to test against.
+pytest-homeassistant==2026.12.3
+# Needed by the ssdp integration of Home Assistant.
+async-upnp-client==0.49.0
+coverage
