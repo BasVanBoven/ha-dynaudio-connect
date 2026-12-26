@@ -186,9 +186,37 @@ def test_commands_for_a_zone_that_is_off_are_sent_once(zone: ZoneTracker) -> Non
     assert zone.state.volume == 5
 
 
-def test_one_report_is_enough_to_be_off(zone: ZoneTracker) -> None:
+def test_missed_reports_are_not_power_off(zone: ZoneTracker) -> None:
+    # Seen on a real hub: three missed reports, and an 'off' for one speaker.
+    zone.handle_status(status("left", power=False), 6)
+    for now in range(6, 18):
+        zone.refresh(now, now)
+        assert zone.state.power is True
+    zone.handle_status(status(), 17)
+    zone.refresh(20, 20)
+    assert zone.state.power is True
+
+
+def test_off_report_is_followed_by_silence(zone: ZoneTracker) -> None:
+    zone.handle_status(status("left", power=False), 6)
+    zone.refresh(20, 20)
+    assert zone.reported.power is False
+
+
+def test_off_report_confirms_power_off(zone: ZoneTracker) -> None:
+    outcomes: list[Outcome] = []
+    zone.request(Attribute.POWER, False, 2, outcomes.append)
+    assert zone.next_command(2)
     zone.handle_status(status("left", power=False), 6)
     assert zone.reported.power is False
+    assert outcomes == [Outcome.CONFIRMED]
+
+
+def test_off_report_is_enough_if_the_state_is_unknown() -> None:
+    zone = ZoneTracker(Zone.RED, TIMING)
+    zone.connected(0)
+    zone.handle_status(status(power=False), 1)
+    assert zone.state.power is False
 
 
 def test_adjusting_the_volume_for_long_is_not_silence(zone: ZoneTracker) -> None:

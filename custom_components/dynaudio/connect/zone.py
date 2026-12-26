@@ -52,9 +52,9 @@ class Timing:
     max_attempts: int = 3
     # While there is no connection, drop requests older than this.
     request_lifetime: float = 10.0
-    # Speakers stop reporting when they are off. Usually one of them reports
-    # 'off' first, after about 5 seconds, but not always.
-    silence_means_off: float = 15.0
+    # Speakers stop reporting when they are off. They also miss up to three reports
+    # in a row while they are on, which is a silence of 16 seconds.
+    silence_means_off: float = 18.0
     # Speakers can still report 'on' for a moment after they were switched off.
     power_off_settle: float = 8.0
     # Reports are up to date this long after a mute command.
@@ -194,8 +194,11 @@ class ZoneTracker:
     def handle_status(self, status: SpeakerStatus, now: float) -> None:
         """Process the periodic report of a speaker."""
         if not status.power:
-            # The other speakers in the zone go silent without a report.
-            self._turned_off(now)
+            # The hub reports this for a speaker it has not heard for 5 seconds. That
+            # also happens when a speaker that is on misses a single report, so it
+            # only counts if we expect it. Otherwise, wait for the silence.
+            if self.state.power is not True:
+                self._turned_off(now)
             return
         if now < self._ignore_power_on_until:
             return
