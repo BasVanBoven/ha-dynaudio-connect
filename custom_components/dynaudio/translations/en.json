@@ -1,0 +1,96 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "This hub is already configured",
+      "cannot_connect": "Failed to connect",
+      "different_hub": "This is the address of a different hub",
+      "reconfigure_successful": "The address was changed"
+    },
+    "error": {
+      "cannot_connect": "Failed to connect. The hub accepts one connection at a time: close the Dynaudio app and remove any older version of this integration first.",
+      "no_zones": "Select at least one zone"
+    },
+    "flow_title": "{name}",
+    "step": {
+      "reconfigure": {
+        "data": {
+          "host": "Host"
+        },
+        "data_description": {
+          "host": "Hostname or IP address of the Dynaudio Connect"
+        }
+      },
+      "settings": {
+        "title": "Zones and volume",
+        "description": "Zones with active speakers are already selected.",
+        "data": {
+          "max_volume": "Maximum volume",
+          "zones": "Zones"
+        },
+        "data_description": {
+          "max_volume": "The volume step of the speakers that corresponds to 100% in Home Assistant",
+          "zones": "Each zone gets its own media player"
+        }
+      },
+      "user": {
+        "description": "Testing the connection takes a few seconds.",
+        "data": {
+          "host": "Host"
+        },
+        "data_description": {
+          "host": "Hostname or IP address of the Dynaudio Connect"
+        }
+      }
+    }
+  },
+  "entity": {
+    "media_player": {
+      "blue": {
+        "name": "Blue zone"
+      },
+      "green": {
+        "name": "Green zone"
+      },
+      "red": {
+        "name": "Red zone"
+      }
+    }
+  },
+  "exceptions": {
+    "cannot_connect": {
+      "message": "No connection to the Dynaudio Connect at {host}"
+    },
+    "not_confirmed": {
+      "message": "The speakers did not confirm the change"
+    },
+    "unknown_source": {
+      "message": "Unknown input: {source}"
+    }
+  },
+  "options": {
+    "error": {
+      "no_zones": "Select at least one zone"
+    },
+    "step": {
+      "init": {
+        "data": {
+          "max_volume": "Maximum volume",
+          "zones": "Zones"
+        },
+        "data_description": {
+          "max_volume": "The volume step of the speakers that corresponds to 100% in Home Assistant",
+          "zones": "Each zone gets its own media player"
+        }
+      }
+    }
+  },
+  "selector": {
+    "zone": {
+      "options": {
+        "blue": "Blue",
+        "green": "Green",
+        "red": "Red"
+      }
+    }
+  }
+}

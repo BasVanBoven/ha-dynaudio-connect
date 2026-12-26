@@ -1,0 +1,34 @@
+[project]
+name = "ha-dynaudio-connect"
+version = "2.0.0a4"
+requires-python = ">=3.13"
+
+[tool.pytest.ini_options]
+# The Home Assistant tests have their own settings and requirements.
+testpaths = ["tests/library"]
+
+[tool.coverage.run]
+source = ["custom_components/dynaudio"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+fail_under = 95
+
+[tool.mypy]
+strict = true
+explicit_package_bases = true
+python_version = "3.13"
+
+[tool.ruff]
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["ASYNC", "B", "C4", "D", "E", "F", "I", "N", "PL", "PT", "RUF", "SIM", "UP", "W"]
+ignore = ["D203", "D213", "PLC0415", "PLR0913", "PLR0917", "PLR2004"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["ASYNC109", "ASYNC110", "D"]
+
+[tool.ruff.lint.isort]
+force-sort-within-sections = true

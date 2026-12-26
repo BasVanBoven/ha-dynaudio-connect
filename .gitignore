@@ -1,6 +1,4 @@
-
-*.xlsx
-
-\.idea/
-
-\.DS_Store
+__pycache__/
+.*_cache/
+.venv/
+probe.log
