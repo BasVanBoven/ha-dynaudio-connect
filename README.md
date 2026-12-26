@@ -207,6 +207,6 @@ To release a version, create a GitHub release with a tag that equals `version` i
 
 ## Credits
 
-Successor of [ha-dynaudio-connect](https://github.com/JvSomeren/ha-dynaudio-connect) by Joost van Someren and Bas van Boven. Based on the [Dynaudio Connect API](https://github.com/BasVanBoven/dynaudio-connect-api) documentation by therealmuffin and Bas van Boven.
+Successor of [ha-dynaudio-connect](https://github.com/JvSomeren/ha-dynaudio-connect) by Joost van Someren and Bas van Boven. Based on the [Dynaudio Connect API](https://github.com/BasVanBoven/dynaudio-connect-api) documentation by therealmuffin.
 
 This project is not affiliated with Dynaudio.
