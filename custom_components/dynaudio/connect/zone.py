@@ -52,6 +52,9 @@ class Timing:
     max_attempts: int = 3
     # While there is no connection, drop requests older than this.
     request_lifetime: float = 10.0
+    # Speakers that are off ignore commands. Keep requests this long, and send them
+    # if the speakers are switched on in the meantime.
+    keep_while_off: float = 30.0
     # Speakers stop reporting when they are off. They also miss up to three reports
     # in a row while they are on, which is a silence of 16 seconds.
     silence_means_off: float = 18.0
@@ -109,7 +112,6 @@ class _Request:
 
     value: Any
     requested_at: float
-    max_attempts: int
     on_finished: Callable[[Outcome], None]
     sent_at: float | None = None
     attempts: int = 0
@@ -131,6 +133,8 @@ class ZoneTracker:
         # The state we expect after a mute command, and when it was sent.
         self._mute_toggle: tuple[bool, float] | None = None
         self._ignore_power_on_until = 0.0
+        # Off, or switched on but without a report from the speakers yet.
+        self._asleep = False
 
     @property
     def state(self) -> ZoneState:
@@ -151,21 +155,17 @@ class ZoneTracker:
         on_finished: Callable[[Outcome], None] = lambda _: None,
     ) -> None:
         """Ask for a new value. Replaces an earlier request for the attribute."""
-        max_attempts = self._timing.max_attempts
         if attribute is Attribute.POWER:
             self._ignore_power_on_until = 0.0
             if not value:
                 # Nothing else matters for a zone that is being switched off.
                 self.finish_all(Outcome.REPLACED)
-        elif self.state.power is False:
-            if attribute is Attribute.MUTED:
-                # Speakers unmute when they are switched on.
-                on_finished(Outcome.UNCONFIRMED)
-                return
-            # Speakers that are off cannot confirm anything, so do not insist.
-            max_attempts = 1
+        elif attribute is Attribute.MUTED and self.state.power is False:
+            # Speakers unmute when they are switched on.
+            on_finished(Outcome.UNCONFIRMED)
+            return
         self._finish(attribute, Outcome.REPLACED)
-        self._requests[attribute] = _Request(value, now, max_attempts, on_finished)
+        self._requests[attribute] = _Request(value, now, on_finished)
 
     def finish_all(self, outcome: Outcome) -> None:
         """End all requests."""
@@ -203,6 +203,7 @@ class ZoneTracker:
         if now < self._ignore_power_on_until:
             return
         self._last_report_at = now
+        self._asleep = False
         self._speakers[status.speaker] = (status, now)
         self._forget_silent_speakers(now)
         for attribute in Attribute:
@@ -240,9 +241,14 @@ class ZoneTracker:
             self._turned_off(now)
 
         for attribute, request in list(self._requests.items()):
-            if request.attempts >= request.max_attempts and self._is_overdue(
-                attribute, request, now
-            ):
+            if self._is_waiting_for_power(attribute):
+                gave_up = now - request.requested_at > self._timing.keep_while_off
+            else:
+                gave_up = (
+                    request.attempts >= self._timing.max_attempts
+                    and self._is_overdue(attribute, request, now)
+                )
+            if gave_up:
                 if attribute is Attribute.POWER:
                     # The other requests were waiting for this one.
                     self.finish_all(Outcome.UNCONFIRMED)
@@ -254,7 +260,7 @@ class ZoneTracker:
         """Return the next command to send, if any."""
         for attribute in Attribute:
             request = self._requests.get(attribute)
-            if request is None:
+            if request is None or self._is_waiting_for_power(attribute):
                 continue
             if attribute is Attribute.MUTED:
                 if not self._is_mute_known():
@@ -263,7 +269,7 @@ class ZoneTracker:
                     self._finish(attribute, Outcome.CONFIRMED)
                     continue
             if request.sent_at is None or (
-                request.attempts < request.max_attempts
+                request.attempts < self._timing.max_attempts
                 and self._is_overdue(attribute, request, now)
             ):
                 request.sent_at = now
@@ -277,6 +283,10 @@ class ZoneTracker:
                 return None
         return None
 
+    def _is_waiting_for_power(self, attribute: Attribute) -> bool:
+        """Return if a command is pointless until the speakers are awake."""
+        return self._asleep and attribute is not Attribute.POWER
+
     def _is_overdue(self, attribute: Attribute, request: _Request, now: float) -> bool:
         """Return if a sent command should have been confirmed by now."""
         if request.sent_at is None:
@@ -289,6 +299,7 @@ class ZoneTracker:
         return now > deadline
 
     def _turned_off(self, now: float) -> None:
+        self._asleep = True
         self._speakers.clear()
         self._disagreeing_since.clear()
         self._mute_toggle = None

@@ -188,12 +188,53 @@ def test_failed_power_on_also_ends_what_waited_for_it(zone: ZoneTracker) -> None
     assert outcomes == [Outcome.UNCONFIRMED] * 2
 
 
-def test_commands_for_a_zone_that_is_off_are_sent_once(zone: ZoneTracker) -> None:
+def test_requests_wait_until_the_zone_is_switched_on(zone: ZoneTracker) -> None:
     zone.refresh(20, 20)
-    zone.request(Attribute.VOLUME, 3, 20)
-    assert zone.next_command(20)
-    assert zone.next_command(27) is None
-    zone.refresh(27, 27)
+    outcomes: list[Outcome] = []
+    zone.request(Attribute.VOLUME, 9, 20, outcomes.append)
+    zone.refresh(24, 24)
+    assert zone.next_command(24) is None
+    zone.request(Attribute.POWER, True, 24)
+    assert zone.next_command(24) == power_command(Zone.RED, True)
+    zone.handle_status(status(), 26)
+    command = volume_command(Zone.RED, 9, Source.USB)
+    assert zone.next_command(26) == command
+    # It is repeated like any other request.
+    zone.handle_status(status(), 31)
+    assert zone.next_command(33) == command
+    zone.handle_status(status(volume=9), 38)
+    zone.handle_status(status("right", volume=9), 38)
+    assert zone.reported.volume == 9
+    assert outcomes == [Outcome.CONFIRMED]
+
+
+def test_requests_wait_for_a_report_after_remote_power_on(zone: ZoneTracker) -> None:
+    zone.refresh(20, 20)
+    zone.request(Attribute.VOLUME, 9, 20)
+    zone.handle_feedback(Feedback(FeedbackType.POWER_ON, 0, Zone.RED), 25)
+    assert zone.next_command(25) is None
+    zone.handle_status(status(), 26)
+    assert zone.next_command(26) == volume_command(Zone.RED, 9, Source.USB)
+
+
+def test_requests_do_not_wait_forever(zone: ZoneTracker) -> None:
+    zone.refresh(20, 20)
+    outcomes: list[Outcome] = []
+    zone.request(Attribute.VOLUME, 9, 20, outcomes.append)
+    zone.refresh(49, 49)
+    assert zone.state.volume == 9
+    zone.refresh(51, 51)
+    assert zone.state.volume == 5
+    assert outcomes == [Outcome.UNCONFIRMED]
+    zone.handle_status(status(), 60)
+    assert zone.next_command(60) is None
+
+
+def test_switching_off_forgets_waiting_requests(zone: ZoneTracker) -> None:
+    zone.refresh(20, 20)
+    zone.request(Attribute.VOLUME, 9, 20)
+    zone.request(Attribute.POWER, False, 21)
+    zone.handle_status(status(), 40)
     assert zone.state.volume == 5
 
 

@@ -92,7 +92,7 @@ The other actions also do not wait, and do not fail, if:
 
 - a newer action or the remote control changes the same thing in the meantime;
 - you mute or unmute while the zone is off. Nothing is sent, because the speakers unmute when they are turned on;
-- you change something else while the zone is off. The command is sent once, and the speakers will probably ignore it. Turn the zone on first.
+- you change the input or the volume while the zone is off. The change is remembered for 30 seconds, and applied if the zone is switched on in that time.
 
 ### Examples
 
@@ -156,7 +156,7 @@ All these durations are in `Timing`, in [`zone.py`](custom_components/dynaudio/c
 - The hub reports Minijack as Line.
 - The hub can change the input when a zone is turned off. Select the input after turning on.
 - A zone without power and a zone that is switched off look the same.
-- The volume cannot be set while a zone is off.
+- The input and the volume cannot be changed while a zone is off. A change is applied when the zone is switched on within 30 seconds.
 
 ## Troubleshooting
 
@@ -201,7 +201,7 @@ pip install -r requirements_test.txt -c "$(python -c 'import homeassistant as h;
 pytest tests/integration
 ```
 
-To release a version, create a GitHub release with a tag that equals `version` in `manifest.json`, such as `2.0.0a6`. Mark alpha and beta versions as pre-release.
+To release a version, create a GitHub release with a tag that equals `version` in `manifest.json`, such as `2.0.0a7`. Mark alpha and beta versions as pre-release.
 
 `tools/probe.py` measures how a real hub behaves.
 

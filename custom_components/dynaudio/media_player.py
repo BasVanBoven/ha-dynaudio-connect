@@ -134,7 +134,7 @@ class DynaudioZone(MediaPlayerEntity):
         is_off = self.state == MediaPlayerState.OFF and attribute != Attribute.POWER
         result = self._request(attribute, value)
         if is_off:
-            # Speakers that are off do not confirm anything.
+            # It is only sent if the zone is switched on soon.
             return
         match await result:
             case Outcome.UNCONFIRMED:

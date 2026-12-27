@@ -148,6 +148,18 @@ async def test_power_cycle() -> None:
 
 
 @run
+async def test_volume_set_while_off_is_applied_after_switching_on() -> None:
+    async with running() as (hub, client):
+        client.request(RED, Attribute.POWER, False)
+        await until(lambda: client.reported_state(RED).power is False)
+        client.request(RED, Attribute.VOLUME, 9)
+        await asyncio.sleep(0.5)
+        client.request(RED, Attribute.POWER, True)
+        await until(lambda: client.reported_state(RED).volume == 9)
+        assert hub.commands == [(0x02, 0), (0x01, 0), (0x13, 9)]
+
+
+@run
 async def test_split_messages() -> None:
     async with running() as (hub, client):
         hub.chunk_size = 1
