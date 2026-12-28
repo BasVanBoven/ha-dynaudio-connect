@@ -8,8 +8,6 @@ Controls Dynaudio wireless speakers through a [Dynaudio Connect](https://dynaudi
 - Actions wait until the speakers confirm the change
 - Survives dropped connections and rapid commands
 
-> **Alpha.** Tested against a simulated hub and recorded traffic. Testing on real hardware is in progress.
-
 ## What you can use it for
 
 - Switch the speakers on and select the right input when the TV or the music starts.
@@ -201,7 +199,7 @@ pip install -r requirements_test.txt -c "$(python -c 'import homeassistant as h;
 pytest tests/integration
 ```
 
-To release a version, create a GitHub release with a tag that equals `version` in `manifest.json`, such as `2.0.0a7`. Mark alpha and beta versions as pre-release.
+To release a version, create a GitHub release with a tag that equals `version` in `manifest.json`, such as `2.0.0`. Mark alpha and beta versions as pre-release.
 
 `tools/probe.py` measures how a real hub behaves.
 
