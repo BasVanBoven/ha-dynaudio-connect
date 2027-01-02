@@ -344,3 +344,81 @@ def test_mute_is_not_sent_while_off(zone: ZoneTracker) -> None:
     zone.request(Attribute.MUTED, True, 20, outcomes.append)
     assert zone.next_command(20) is None
     assert outcomes == [Outcome.UNCONFIRMED]
+
+
+@pytest.fixture
+def half_awake(zone: ZoneTracker) -> ZoneTracker:
+    """Return a zone that was loud, in which only the left speaker is awake.
+
+    Seen on a real hub: the right speaker woke up later, at its old volume.
+    """
+    for speaker in ("left", "right"):
+        zone.handle_status(status(speaker, volume=13), 2)
+    zone.refresh(21, 21)
+    assert zone.state.power is False
+    zone.request(Attribute.VOLUME, 9, 21)
+    zone.request(Attribute.POWER, True, 23)
+    assert zone.next_command(23) == power_command(Zone.RED, True)
+    zone.handle_status(status("left", volume=13), 24)
+    assert zone.next_command(24) == volume_command(Zone.RED, 9, Source.USB)
+    return zone
+
+
+def test_late_speaker_gets_the_confirmed_volume(half_awake: ZoneTracker) -> None:
+    half_awake.handle_status(status("left", volume=9), 28)
+    assert half_awake.reported.volume == 9
+    half_awake.handle_status(status("right", volume=13), 29)
+    assert half_awake.next_command(29) == volume_command(Zone.RED, 9, Source.USB)
+    assert half_awake.state.volume == 9
+    # It is repeated like any other request.
+    half_awake.handle_status(status("right", volume=13), 34)
+    assert half_awake.next_command(36) == volume_command(Zone.RED, 9, Source.USB)
+    for speaker in ("left", "right"):
+        half_awake.handle_status(status(speaker, volume=9), 40)
+    assert half_awake.next_command(60) is None
+    assert half_awake.reported.volume == 9
+
+
+def test_late_speaker_does_not_wait_for_the_timeout(half_awake: ZoneTracker) -> None:
+    half_awake.handle_status(status("right", volume=13), 25)
+    assert half_awake.next_command(25) == volume_command(Zone.RED, 9, Source.USB)
+    assert half_awake.next_command(25) is None
+
+
+def test_late_speaker_gets_the_input(half_awake: ZoneTracker) -> None:
+    half_awake.request(Attribute.SOURCE, Source.OPTICAL, 25)
+    command = source_command(Zone.RED, Source.OPTICAL)
+    assert half_awake.next_command(25) == command
+    changes = {"source": Source.OPTICAL, "volume": 9}
+    half_awake.handle_status(status("left", **changes), 28)
+    half_awake.handle_status(status("right", volume=9), 29)
+    assert half_awake.next_command(29) == command
+    assert half_awake.next_command(29) is None
+
+
+def test_late_speaker_that_is_right_gets_nothing(half_awake: ZoneTracker) -> None:
+    half_awake.handle_status(status("left", volume=9), 28)
+    half_awake.handle_status(status("right", volume=9), 29)
+    assert half_awake.next_command(60) is None
+
+
+@pytest.mark.parametrize("kind", ["remote", "off", "reconnect", "too late"])
+def test_late_speaker_does_not_undo_newer_changes(
+    half_awake: ZoneTracker, kind: str
+) -> None:
+    half_awake.handle_status(status("left", volume=9), 28)
+    now = 29.0
+    match kind:
+        case "remote":
+            half_awake.handle_feedback(
+                Feedback(FeedbackType.VOLUME_UP, 10, Zone.RED), 29
+            )
+        case "off":
+            half_awake.request(Attribute.POWER, False, 29)
+            assert half_awake.next_command(29) == power_command(Zone.RED, False)
+        case "reconnect":
+            half_awake.connected(29)
+        case "too late":
+            now = 28 + TIMING.late_speaker + 1
+    half_awake.handle_status(status("right", volume=13), now)
+    assert half_awake.next_command(now) is None

@@ -10,6 +10,10 @@ one, so a burst of volume changes collapses into the last value.
 
 Every request ends with exactly one outcome, which is passed to a callback.
 
+Speakers of one zone do not wake up at the same moment, and miss commands until
+they do. A speaker that starts reporting later than the others therefore gets the
+input and volume that were just requested once more.
+
 Mute is special, because the hub only knows a toggle. It is sent only when the
 speakers are known to be in the wrong state, and never just to be sure.
 
@@ -55,6 +59,8 @@ class Timing:
     # Speakers that are off ignore commands. Keep requests this long, and send them
     # if the speakers are switched on in the meantime.
     keep_while_off: float = 30.0
+    # Repeat a confirmed command for a speaker that first reports within this time.
+    late_speaker: float = 30.0
     # Speakers stop reporting when they are off. They also miss up to three reports
     # in a row while they are on, which is a silence of 16 seconds.
     silence_means_off: float = 18.0
@@ -117,6 +123,14 @@ class _Request:
     attempts: int = 0
 
 
+def _matches(requested: Any, reported: Any) -> bool:
+    """Return if the speakers report what was requested."""
+    return requested == reported or (
+        # The hub reports the minijack as line input.
+        requested is Source.MINIJACK and reported is Source.LINE
+    )
+
+
 class ZoneTracker:
     """Combines speaker reports and requests into the state of one zone."""
 
@@ -126,6 +140,8 @@ class ZoneTracker:
         self._timing = timing
         self._reported = ZoneState()
         self._requests: dict[Attribute, _Request] = {}
+        # Confirmed input and volume, and when. For speakers that wake up late.
+        self._confirmed: dict[Attribute, tuple[Any, float]] = {}
         self._speakers: dict[str, tuple[SpeakerStatus, float]] = {}
         self._disagreeing_since: dict[Attribute, float] = {}
         self._last_report_at = 0.0
@@ -160,11 +176,13 @@ class ZoneTracker:
             if not value:
                 # Nothing else matters for a zone that is being switched off.
                 self.finish_all(Outcome.REPLACED)
+                self._confirmed.clear()
         elif attribute is Attribute.MUTED and self.state.power is False:
             # Speakers unmute when they are switched on.
             on_finished(Outcome.UNCONFIRMED)
             return
         self._finish(attribute, Outcome.REPLACED)
+        self._confirmed.pop(attribute, None)
         self._requests[attribute] = _Request(value, now, on_finished)
 
     def finish_all(self, outcome: Outcome) -> None:
@@ -177,6 +195,7 @@ class ZoneTracker:
         # Start the clock again, and wait for new reports.
         self._last_report_at = now
         self._speakers.clear()
+        self._confirmed.clear()
         self._disagreeing_since.clear()
         self._mute_toggle = None
         self.drop_old_requests(now)
@@ -204,8 +223,11 @@ class ZoneTracker:
             return
         self._last_report_at = now
         self._asleep = False
-        self._speakers[status.speaker] = (status, now)
         self._forget_silent_speakers(now)
+        is_new = status.speaker not in self._speakers
+        self._speakers[status.speaker] = (status, now)
+        if is_new:
+            self._repeat_for_late_speaker(status, now)
         for attribute in Attribute:
             self._update_reported(attribute, now)
             self._check_confirmed(attribute, now)
@@ -301,6 +323,7 @@ class ZoneTracker:
     def _turned_off(self, now: float) -> None:
         self._asleep = True
         self._speakers.clear()
+        self._confirmed.clear()
         self._disagreeing_since.clear()
         self._mute_toggle = None
         self._set_reported(Attribute.POWER, False)
@@ -350,6 +373,21 @@ class ZoneTracker:
             if now - seen_at <= self._timing.silence_means_off
         }
 
+    def _repeat_for_late_speaker(self, status: SpeakerStatus, now: float) -> None:
+        """Send the input and volume again if this speaker missed them."""
+        for attribute in (Attribute.SOURCE, Attribute.VOLUME):
+            reported = getattr(status, attribute)
+            if request := self._requests.get(attribute):
+                if not _matches(request.value, reported):
+                    # Do not wait until it is overdue.
+                    request.sent_at = None
+            elif attribute in self._confirmed:
+                value, confirmed_at = self._confirmed[attribute]
+                if now - confirmed_at <= self._timing.late_speaker and not _matches(
+                    value, reported
+                ):
+                    self.request(attribute, value, now)
+
     def _update_reported(self, attribute: Attribute, now: float) -> None:
         """Accept a value once all speakers in the zone agree on it."""
         values = {getattr(status, attribute) for status, _ in self._speakers.values()}
@@ -373,16 +411,16 @@ class ZoneTracker:
         ):
             return
         reported = getattr(self._reported, attribute)
-        if reported == request.value or (
-            # The hub reports the minijack as line input.
-            request.value is Source.MINIJACK and reported is Source.LINE
-        ):
+        if _matches(request.value, reported):
             self._finish(attribute, Outcome.CONFIRMED)
+            if attribute in (Attribute.SOURCE, Attribute.VOLUME):
+                self._confirmed[attribute] = (request.value, now)
             if attribute is Attribute.POWER and not reported:
                 self._ignore_power_on_until = now + self._timing.power_off_settle
 
     def _overrule(self, attribute: Attribute, value: Any) -> None:
         self._finish(attribute, Outcome.REPLACED)
+        self._confirmed.pop(attribute, None)
         self._disagreeing_since.pop(attribute, None)
         self._speakers = {
             speaker: (replace(status, **{attribute.value: value}), seen_at)
